@@ -1,0 +1,161 @@
+&<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>نردبان تریدر</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body { font-family: Tahoma, sans-serif; padding: 20px; background: #f4f4f4; }
+h2 { text-align: center; }
+.container { max-width: 800px; margin: auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px #ccc; }
+.slider-container { margin: 15px 0; }
+label { display: block; margin-bottom: 5px; font-weight: bold; }
+input[type=range] { width: 100%; }
+table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+th, td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+th { background: #eee; }
+button { margin-top: 10px; padding: 5px 10px; }
+</style>
+</head>
+<body>
+<div class="container">
+<h2>نردبان ۱۰ پلکانی خرید و فروش</h2>
+
+<div class="slider-container">
+  <label for="target_percent">🎯 هدف ریزش: <span id="target_val">30</span>%</label>
+  <input type="range" id="target_percent" min="1" max="50" value="30">
+</div>
+
+<div class="slider-container">
+  <label for="market_buy">💵 خرید اولیه: <span id="buy_val">1.2</span> USDT</label>
+  <input type="range" id="market_buy" min="0.1" max="10" step="0.1" value="1.2">
+</div>
+
+<div class="slider-container">
+  <label for="sell_factor">📈 درصد فروش: <span id="sell_val">1</span></label>
+  <input type="range" id="sell_factor" min="0.1" max="5" step="0.01" value="1">
+</div>
+
+<button onclick="copyTable()">کپی جدول</button>
+
+<table id="ladder_table">
+<thead>
+<tr>
+<th>پلکان</th>
+<th>قیمت خرید</th>
+<th>قیمت فروش</th>
+<th>مقدار USDT</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+<canvas id="ladderChart" height="300"></canvas>
+
+<script>
+// مقادیر پایه
+const BASE_PERCENTS = [0.25,0.75,1.5,2.5,3.75,5.25,7,9,11.25,13.75];
+const USDT_VALUES = [1.8,3,4.8,7.2,10.2,13.8,16.8,21.6,27,33];
+
+const targetSlider = document.getElementById('target_percent');
+const buySlider = document.getElementById('market_buy');
+const sellSlider = document.getElementById('sell_factor');
+const targetVal = document.getElementById('target_val');
+const buyVal = document.getElementById('buy_val');
+const sellVal = document.getElementById('sell_val');
+
+let chart;
+
+// تابع محاسبه جدول
+function calculateTable(initial_price, target_percent, market_buy, sell_factor) {
+  const table = [];
+  const sell_plus_percent = (target_percent / 13.75 / 10) * 0.25 * sell_factor;
+
+  let total_usdt = market_buy;
+  let total_amount = market_buy / initial_price;
+
+  table.push({limit:0, buy:initial_price, sell:initial_price*(1+sell_plus_percent/100), usdt:market_buy});
+
+  for(let i=0; i<10; i++){
+    const scaled_percent = BASE_PERCENTS[i]*(target_percent/13.75);
+    const buy_price = initial_price*(1-scaled_percent/100);
+    const usdt = USDT_VALUES[i];
+    const amount = usdt / buy_price;
+    total_usdt += usdt;
+    total_amount += amount;
+    const avg_price = total_usdt/total_amount;
+    const sell_price = avg_price*(1+sell_plus_percent/100);
+    table.push({limit:i+1, buy:buy_price, sell:sell_price, usdt:usdt});
+  }
+  return table;
+}
+
+// تابع نمایش جدول
+function renderTable(table) {
+  const tbody = document.querySelector("#ladder_table tbody");
+  tbody.innerHTML = '';
+  table.forEach(row=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${row.limit}</td><td>${row.buy.toFixed(2)}</td><td>${row.sell.toFixed(2)}</td><td>${row.usdt.toFixed(2)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// رسم نمودار
+function renderChart(table){
+  const steps = table.slice(1).map(r=>r.limit);
+  const buy_prices = table.slice(1).map(r=>r.buy);
+  const sell_prices = table.slice(1).map(r=>r.sell);
+
+  if(chart) chart.destroy();
+  const ctx = document.getElementById('ladderChart').getContext('2d');
+  chart = new Chart(ctx, {
+    type:'line',
+    data:{
+      labels: steps,
+      datasets:[
+        {label:'قیمت خرید', data:buy_prices, borderColor:'green', fill:false},
+        {label:'قیمت فروش', data:sell_prices, borderColor:'red', fill:false}
+      ]
+    },
+    options:{responsive:true, plugins:{legend:{position:'top'}}}
+  });
+}
+
+// اسلایدرها
+function updateAll(){
+  const target = parseFloat(targetSlider.value);
+  const market_buy = parseFloat(buySlider.value);
+  const sell_factor = parseFloat(sellSlider.value);
+  targetVal.textContent = target;
+  buyVal.textContent = market_buy;
+  sellVal.textContent = sell_factor;
+  const table = calculateTable(100, target, market_buy, sell_factor);
+  renderTable(table);
+  renderChart(table);
+}
+
+// کپی جدول
+function copyTable(){
+  let text = '';
+  document.querySelectorAll('#ladder_table tr').forEach(tr=>{
+    let row = [];
+    tr.querySelectorAll('th,td').forEach(td=>row.push(td.textContent));
+    text += row.join('\t') + '\n';
+  });
+  navigator.clipboard.writeText(text);
+  alert('جدول کپی شد ✅');
+}
+
+// رویدادها
+targetSlider.addEventListener('input', updateAll);
+buySlider.addEventListener('input', updateAll);
+sellSlider.addEventListener('input', updateAll);
+
+// مقدار اولیه
+updateAll();
+</script>
+
+</body>
+</html>
